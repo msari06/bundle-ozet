@@ -1,0 +1,18 @@
+[Unit]
+Description=Bundle özet — haber, LLM analizi, masaüstü bildirimi
+After=network-online.target
+
+# Bildirimler ve tarayıcıda pano için grafik oturumu genelde gerekir:
+# loginctl enable-linger $USER
+# Pano varsayılan: http://127.0.0.1:8743/ (config.yaml → ui)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Desktop/projeler/bundle_özet
+EnvironmentFile=%h/Desktop/projeler/bundle_özet/.env
+ExecStart=%h/Desktop/projeler/bundle_özet/run.sh
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

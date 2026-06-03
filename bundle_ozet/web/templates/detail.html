@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% block title %}{{ alert.title[:60] }} — Bundle Özet{% endblock %}
+{% macro risk_bar_pct(dr) -%}
+{%- set t = (dr or '')|lower -%}
+{%- if 'yüksek' in t or 'yuksek' in t or 'high' in t -%}85{%- elif 'orta' in t or 'medium' in t -%}48{%- else -%}24{%- endif -%}
+{%- endmacro %}
+{% macro risk_pill_class(dr) -%}
+{%- set t = (dr or '')|lower -%}
+{%- if 'yüksek' in t or 'yuksek' in t or 'high' in t -%}high{%- elif 'orta' in t or 'medium' in t -%}medium{%- else -%}low{%- endif -%}
+{%- endmacro %}
+{% block content %}
+<article class="detail">
+  <nav class="breadcrumb"><a href="/">← Tüm kayıtlar</a></nav>
+
+  {% set ps = analysis.get('priority_score', 0)|int %}
+  {% if ps < 0 %}{% set ps = 0 %}{% endif %}
+  {% if ps > 10 %}{% set ps = 10 %}{% endif %}
+  {% set nsrc = (analysis.get('research_sources') or [])|length %}
+  {% if nsrc > 8 %}{% set src_pct = 100 %}
+  {% elif nsrc > 0 %}{% set src_pct = nsrc * 12 + 20 %}
+  {% else %}{% set src_pct = 12 %}
+  {% endif %}
+  <section class="detail-hero" aria-label="Özet görünüm">
+    <div class="detail-hero-main">
+      <div class="detail-hero-visual">
+        <div class="priority-ring" style="--hero-pct: {{ ps * 10 }};" title="Öncelik skoru {{ ps }}/10">
+          <div class="priority-ring-inner"><span class="priority-ring-num">{{ ps }}</span><span class="priority-ring-max">/10</span></div>
+        </div>
+        <p class="detail-hero-caption">Öncelik</p>
+        <span class="risk-pill risk-pill--{{ risk_pill_class(analysis.get('distraction_risk')) }}">Dikkat dağıtma · {{ analysis.get('distraction_risk', '—') }}</span>
+      </div>
+      <div class="detail-hero-highlights">
+        <h2 class="detail-hero-title"><span class="detail-hero-icon" aria-hidden="true">◆</span> Öne çıkan noktalar</h2>
+        {% set hlb = analysis.get('highlight_bullets') %}
+        {% if hlb and hlb is iterable and hlb is not string %}
+        <ul class="highlight-bullet-list">
+          {% for b in hlb %}
+          {% if b %}
+          <li class="highlight-bullet-item"><span class="highlight-bullet-dot"></span><span>{{ b }}</span></li>
+          {% endif %}
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="detail-hero-fallback muted">Bu kayıt yeni şema öncesi analiz edildiyse madde madde özet yok. Aşağıdaki <strong>Fırsat özeti</strong> ve <strong>Dikkat</strong> bölümlerine bakın; yeni haberler otomatik doldurulur.</p>
+        {% endif %}
+      </div>
+    </div>
+    <div class="detail-hero-metrics" role="group" aria-label="Hızlı göstergeler">
+      <div class="hero-metric">
+        <span class="hero-metric-label">Öncelik</span>
+        <div class="hero-metric-bar"><span class="hero-metric-fill hero-metric-fill--priority" style="width: {{ ps * 10 }}%;"></span></div>
+      </div>
+      <div class="hero-metric">
+        <span class="hero-metric-label">Dikkat dağıtma (tahmini)</span>
+        <div class="hero-metric-bar"><span class="hero-metric-fill hero-metric-fill--risk hero-metric-fill--{{ risk_pill_class(analysis.get('distraction_risk')) }}" style="width: {{ risk_bar_pct(analysis.get('distraction_risk')) }}%;"></span></div>
+      </div>
+      <div class="hero-metric">
+        <span class="hero-metric-label">Kaynak çeşitliliği</span>
+        <div class="hero-metric-bar"><span class="hero-metric-fill hero-metric-fill--sources" style="width: {{ src_pct }}%;"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <header class="detail-header">
+    <div class="detail-badges">
+      {% for c in analysis.get('categories', []) %}
+      <span class="badge badge-cat">{{ c }}</span>
+      {% endfor %}
+      <span class="badge badge-source">{{ alert.source_name }}</span>
+      <span class="badge badge-lang">{{ infer_source_language(alert.source_name, alert.title, alert.summary, analysis) }}</span>
+      {% if not alert.source_name.startswith('Bundle:') %}
+      <span class="badge badge-global">Global</span>
+      {% endif %}
+      <span class="badge score-badge">Öncelik {{ analysis.get('priority_score', 0) }}/10</span>
+      {% if alert.notified %}
+      <span class="badge badge-sent">Masaüstü bildirimi gönderildi</span>
+      {% endif %}
+    </div>
+    <h1 class="detail-title">{{ alert.title }}</h1>
+    <p class="detail-time">Kayıt: {{ alert.created_at|fmt_ts }}</p>
+  </header>
+
+  {% if analysis.get('original_title') %}
+  <section class="section">
+    <h2 class="section-title">Orijinal haber</h2>
+    <p class="prose"><strong>Dil:</strong> {{ analysis.get('original_language', 'bilinmiyor') }}</p>
+    <p class="prose"><strong>Başlık:</strong> {{ analysis.get('original_title', '') }}</p>
+    {% if analysis.get('original_summary') %}
+    <p class="prose"><strong>Özet:</strong> {{ analysis.get('original_summary', '') }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if analysis.get('categories') %}
+  <section class="section">
+    <h2 class="section-title">Kategoriler</h2>
+    <p class="tag-row">
+      {% for c in analysis.get('categories', []) %}
+      <a class="badge badge-cat badge-cat-link" href="/?cat={{ c|urlquote }}">{{ c }}</a>
+      {% endfor %}
+    </p>
+  </section>
+  {% endif %}
+
+  <section class="section">
+    <h2 class="section-title">Kaynak</h2>
+    <p class="external-row">
+      <a class="btn btn-primary" href="{{ alert.link }}" target="_blank" rel="noopener">Habere git</a>
+      <span class="muted">{{ alert.link }}</span>
+    </p>
+  </section>
+
+  {% if analysis.get('primary_company') or analysis.get('signal_type') or analysis.get('funding_stage_guess') or analysis.get('funding_amount_text') or analysis.get('geography') or analysis.get('investors_mentioned') %}
+  <section class="section section-signal-card">
+    <h2 class="section-title">Sinyal özeti</h2>
+    <dl class="signal-dl">
+      {% if analysis.get('primary_company') %}
+      <dt>Şirket / kurum</dt><dd>{{ analysis.get('primary_company', '') }}</dd>
+      {% endif %}
+      {% if analysis.get('signal_type') %}
+      <dt>Sinyal türü</dt><dd>{{ analysis.get('signal_type', '') }}</dd>
+      {% endif %}
+      {% if analysis.get('funding_stage_guess') %}
+      <dt>Tur (tahmin)</dt><dd>{{ analysis.get('funding_stage_guess', '') }}</dd>
+      {% endif %}
+      {% if analysis.get('funding_amount_text') %}
+      <dt>Tutar</dt><dd>{{ analysis.get('funding_amount_text', '') }}</dd>
+      {% endif %}
+      {% if analysis.get('geography') %}
+      <dt>Coğrafya</dt><dd>{{ analysis.get('geography', '') }}</dd>
+      {% endif %}
+      {% if analysis.get('investors_mentioned') %}
+      <dt>Yatırımcılar</dt>
+      <dd>{% set invs = analysis.get('investors_mentioned') %}{% if invs is string %}{{ invs }}{% else %}{{ invs | join(', ') }}{% endif %}</dd>
+      {% endif %}
+    </dl>
+  </section>
+  {% endif %}
+
+  {% if alert.summary %}
+  <section class="section">
+    <h2 class="section-title">Özet</h2>
+    <p class="prose">{{ alert.summary }}</p>
+  </section>
+  {% endif %}
+
+  <section class="section section-highlight">
+    <h2 class="section-title">Fırsat özeti (AI)</h2>
+    <p class="prose thesis">{{ analysis.get('opportunity_thesis', '') }}</p>
+  </section>
+
+  {% if analysis.get('should_build_verdict') %}
+  <section class="section section-highlight">
+    <h2 class="section-title">Bunu yapmalı mıyım?</h2>
+    <p class="prose thesis">{{ analysis.get('should_build_verdict', '') }}</p>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('detailed_analysis') %}
+  <section class="section">
+    <h2 class="section-title">Detaylı değerlendirme</h2>
+    <p class="prose">{{ analysis.get('detailed_analysis', '') }}</p>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('why_now') %}
+  <section class="section">
+    <h2 class="section-title">Neden şimdi?</h2>
+    <p class="prose">{{ analysis.get('why_now', '') }}</p>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('market_opportunities') %}
+  <section class="section">
+    <h2 class="section-title">Pazar açıları</h2>
+    <ul class="bullet-list">
+      {% for x in analysis.get('market_opportunities', []) %}
+      <li>{{ x }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('competitors') %}
+  <section class="section">
+    <h2 class="section-title">Rakipler</h2>
+    <ul class="bullet-list">
+      {% for x in analysis.get('competitors', []) %}
+      <li>{{ x }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('monetization_ideas') %}
+  <section class="section">
+    <h2 class="section-title">Gelir modeli önerisi</h2>
+    <ul class="bullet-list">
+      {% for x in analysis.get('monetization_ideas', []) %}
+      <li>{{ x }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="section">
+    <h2 class="section-title">Dikkat</h2>
+    <ul class="bullet-list">
+      {% for w in analysis.get('watch_out', []) %}
+      <li>{{ w }}</li>
+      {% else %}
+      <li class="muted">—</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">Dikkat dağıtma riski</h2>
+    <p class="prose">{{ analysis.get('distraction_risk', '—') }}</p>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">Sonraki adımlar</h2>
+    <ul class="bullet-list">
+      {% for x in analysis.get('next_actions', []) %}
+      <li>{{ x }}</li>
+      {% else %}
+      <li class="muted">—</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% if not analysis.get('should_build_verdict') and not analysis.get('detailed_analysis') and not analysis.get('why_now') and not analysis.get('market_opportunities') and not analysis.get('competitors') and not analysis.get('monetization_ideas') and not analysis.get('highlight_bullets') %}
+  <section class="section">
+    <h2 class="section-title">Not</h2>
+    <p class="muted">Bu kayıt eski analiz şemasıyla oluşturulmuş olabilir. Yeni alanlar, haber yeniden analiz edildiğinde dolacaktır.</p>
+  </section>
+  {% endif %}
+
+  {% if analysis.get('auto_research_summary') or analysis.get('research_sources') %}
+  <section class="section">
+    <h2 class="section-title">Otomatik araştırma</h2>
+    {% if analysis.get('auto_research_summary') %}
+    <p class="prose">{{ analysis.get('auto_research_summary', '') }}</p>
+    {% endif %}
+    {% if analysis.get('research_queries') %}
+    <p class="muted research-query-row">
+      Sorgular:
+      {% for q in analysis.get('research_queries', []) %}
+      <span class="research-query">{{ q }}</span>
+      {% endfor %}
+    </p>
+    {% endif %}
+    <div class="research-list">
+      {% for src in analysis.get('research_sources', []) %}
+      <article class="research-item">
+        <a href="{{ src.get('url', '#') }}" target="_blank" rel="noopener" class="research-title">{{ src.get('title', src.get('url', 'Kaynak')) }}</a>
+        {% if src.get('snippet') %}
+        <p class="research-snippet">{{ src.get('snippet') }}</p>
+        {% endif %}
+        <p class="muted research-url">{{ src.get('url', '') }}</p>
+      </article>
+      {% else %}
+      <p class="muted">Ek araştırma kaynağı bulunamadı.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</article>
+{% endblock %}

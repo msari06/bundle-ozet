@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Girişim Fabrikası — Bundle Özet{% endblock %}
+{% block content %}
+<div class="factory-page">
+  <nav class="breadcrumb"><a href="/">← Kayıtlar</a></nav>
+  <h1 class="page-title">Girişim Fabrikası</h1>
+  <p class="dashboard-lead muted">
+    Seçilen dönem haberlerinden kategori yoğunluğunu çıkarır, önce girişim fırsatı üretir; sonra pazar/ticari potansiyel analizi yapar.
+  </p>
+
+  <section class="dashboard-summary-panel">
+    <h2 class="section-title">Dönem seçimi</h2>
+    {% if factory_enabled %}
+    <div class="factory-controls">
+      <label class="toolbar-label">Aralık
+        <select id="factory-period" class="toolbar-select">
+          <option value="daily">Günlük</option>
+          <option value="weekly" selected>Haftalık</option>
+          <option value="monthly">Aylık</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-primary" id="btn-factory">Analiz üret</button>
+    </div>
+    <p class="summary-status muted" id="factory-status" hidden>LLM analizleri hazırlanıyor…</p>
+    {% else %}
+    <p class="muted">Yapılandırmada kapalı (<code>startup_factory.enabled: false</code>).</p>
+    {% endif %}
+    {% if dry_run_llm %}
+    <p class="muted">Dry-run modu: örnek veri dönebilir.</p>
+    {% endif %}
+  </section>
+
+  <section class="section" id="factory-meta" hidden>
+    <h2 class="section-title">Özet bilgiler</h2>
+    <p class="prose" id="factory-meta-text"></p>
+  </section>
+
+  <section class="section" id="factory-opportunities" hidden>
+    <h2 class="section-title">Aşama 1 — Üretilen fırsatlar</h2>
+    <div id="factory-opps-list" class="factory-opps-list"></div>
+  </section>
+
+  <section class="section section-highlight" id="factory-analysis" hidden>
+    <h2 class="section-title">Aşama 2 — Pazar ve ticari analiz</h2>
+    <pre class="summary-output" id="factory-analysis-text"></pre>
+  </section>
+</div>
+
+<script>
+(function () {
+  const btn = document.getElementById('btn-factory');
+  if (!btn) return;
+
+  const periodEl = document.getElementById('factory-period');
+  const statusEl = document.getElementById('factory-status');
+  const metaBox = document.getElementById('factory-meta');
+  const metaText = document.getElementById('factory-meta-text');
+  const oppBox = document.getElementById('factory-opportunities');
+  const oppList = document.getElementById('factory-opps-list');
+  const anBox = document.getElementById('factory-analysis');
+  const anText = document.getElementById('factory-analysis-text');
+
+  function resetPanels() {
+    metaBox.hidden = true;
+    oppBox.hidden = true;
+    anBox.hidden = true;
+    oppList.innerHTML = '';
+    anText.textContent = '';
+  }
+
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  btn.addEventListener('click', async function () {
+    const period = periodEl.value || 'weekly';
+    resetPanels();
+    statusEl.hidden = false;
+    statusEl.textContent = 'LLM analizleri hazırlanıyor…';
+    try {
+      const r = await fetch('/api/startup-factory?period=' + encodeURIComponent(period), {
+        method: 'POST',
+      });
+      const j = await r.json().catch(() => ({}));
+      statusEl.hidden = true;
+      if (!r.ok) {
+        statusEl.hidden = false;
+        statusEl.textContent = 'Hata: ' + String(j.detail || r.statusText || r.status);
+        return;
+      }
+
+      const cats = (j.categories || []).slice(0, 6).map(function (x) {
+        return (x.category || '-') + ' (' + (x.count || 0) + ')';
+      });
+      metaText.textContent = 'Kullanılan kayıt: ' + String(j.rows_used || 0) + ' | Öne çıkan kategoriler: ' + (cats.join(', ') || '-');
+      metaBox.hidden = false;
+
+      const opps = j.opportunities || [];
+      if (opps.length) {
+        oppList.innerHTML = opps.map(function (o, idx) {
+          return (
+            '<article class="factory-opp-item">' +
+            '<h3 class="factory-opp-title">' + String(idx + 1) + '. ' + esc(o.title) + '</h3>' +
+            '<p class="factory-opp-row"><strong>Problem:</strong> ' + esc(o.problem) + '</p>' +
+            '<p class="factory-opp-row"><strong>Çözüm:</strong> ' + esc(o.solution) + '</p>' +
+            '<p class="factory-opp-row"><strong>Hedef müşteri:</strong> ' + esc(o.target_customer) + '</p>' +
+            '</article>'
+          );
+        }).join('');
+        oppBox.hidden = false;
+      }
+
+      anText.textContent = String(j.analysis || '');
+      anBox.hidden = false;
+    } catch (e) {
+      statusEl.hidden = false;
+      statusEl.textContent = 'Hata: ' + String(e);
+    }
+  });
+})();
+</script>
+{% endblock %}

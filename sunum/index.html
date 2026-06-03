@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Haber Akışlarından Girişim Fırsatı Tespiti ve Hacim Tahmini</title>
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/dist/reveal.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/dist/theme/white.css" id="theme">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/plugin/highlight/monokai.css">
+
+  <style>
+    :root{
+      --accent:#2563eb; --accent2:#f97316; --green:#16a34a; --ink:#0f172a; --muted:#64748b;
+    }
+    .reveal { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); font-size: 30px; }
+    .reveal h1, .reveal h2, .reveal h3 { color: var(--ink); font-weight: 700; letter-spacing:-.01em; text-transform:none;}
+    .reveal h1 { font-size: 1.5em; line-height:1.12; margin-bottom:.2em; }
+    .reveal h2 { font-size: 1.18em; margin-bottom:.45em; }
+    .reveal section { text-align: left; }
+    .reveal .slides section { height: 660px; box-sizing:border-box; }
+    .reveal .slides section.title { display:flex; flex-direction:column; justify-content:center; }
+    .reveal .center { text-align:center; }
+    .reveal .accent { color: var(--accent); }
+    .reveal .accent2 { color: var(--accent2); }
+    .reveal .muted { color: var(--muted); }
+    .reveal .lead { font-size:1.05em; }
+    .reveal small { color: var(--muted); }
+    .reveal ul, .reveal ol { margin-left: 1em; margin-top:.2em; }
+    .reveal li { margin: .14em 0; line-height:1.22; }
+    .reveal p { margin: .35em 0; }
+    .reveal .cols { display:flex; gap:1.1em; align-items:center; }
+    .reveal .cols > div { flex:1; }
+    .reveal .kicker { display:inline-block; font-size:.5em; font-weight:700; letter-spacing:.12em;
+      text-transform:uppercase; color:#fff; background:var(--accent); padding:.25em .7em; border-radius:999px; margin-bottom:.4em;}
+    .reveal .kicker.alt { background:var(--accent2); }
+    .reveal .card { background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:.7em .9em; }
+    .reveal .stat { text-align:center; }
+    .reveal .stat .n { font-size:1.8em; font-weight:800; color:var(--accent); line-height:1; }
+    .reveal .stat .l { font-size:.5em; color:var(--muted); text-transform:uppercase; letter-spacing:.06em;}
+    .reveal table { font-size:.62em; }
+    .reveal table th { background:var(--accent); color:#fff; }
+    .reveal table tr.best { background:#dcfce7; font-weight:700; }
+    .reveal img.fig { background:#fff; border-radius:10px; box-shadow:0 6px 22px rgba(2,6,23,.12); max-height:520px; }
+    .reveal .pipe { display:flex; align-items:stretch; gap:.4em; font-size:.5em; }
+    .reveal .pipe .step { flex:1; background:#eff6ff; border:1.5px solid var(--accent); border-radius:10px;
+      padding:.6em .4em; text-align:center; display:flex; align-items:center; justify-content:center;}
+    .reveal .pipe .step.llm { background:#fff7ed; border-color:var(--accent2); }
+    .reveal .pipe .arrow { display:flex; align-items:center; color:var(--muted); font-weight:800; }
+    .reveal .footer { position:fixed; bottom:8px; left:18px; font-size:13px; color:var(--muted); }
+    .reveal .pagenum { position:fixed; bottom:8px; right:18px; font-size:13px; color:var(--muted); }
+    .reveal section.title h1 { margin-bottom:.1em; }
+    .reveal .tag { display:inline-block; background:#eef2ff; color:#3730a3; border-radius:8px;
+      padding:.12em .5em; font-size:.55em; margin:.12em; }
+  </style>
+</head>
+<body>
+<div class="reveal"><div class="slides">
+
+<!-- 1. KAPAK -->
+<section class="title center" data-notes="Merhaba. ~10 dakikada projeyi tanıtacağım: haber akışından girişim fırsatı tespiti ve günlük haber hacminin tahmini. Önce problem, sonra veri, yöntem ve sonuçlar.">
+  <span class="kicker">Veri Bilimi Projesi</span>
+  <h1>Haber Akışlarından Girişim Fırsatı Tespiti ve <span class="accent">Günlük Haber Hacminin Tahmini</span></h1>
+  <p class="muted lead">Çok kaynaklı haber toplama · LLM ile yapılandırılmış analiz · Klasik zaman serisi tahmini</p>
+  <p style="margin-top:1.2em"><strong>Mehmet Sarı</strong> &nbsp;·&nbsp; <strong>Mustafa Nail Kağan Ünver</strong> &nbsp;·&nbsp; <span class="muted">Haziran 2026</span></p>
+</section>
+
+<!-- 2. PROBLEM / TANITIM -->
+<section data-notes="Bir girişimci için fırsat zamanlamaya bağlı. Ama günde yüzlerce haber var; elle taramak imkânsız. Kritik sinyaller gürültüde kayboluyor. Sistem bunu otomatikleştiriyor.">
+  <span class="kicker">Proje Konusu</span>
+  <h2>Problem: bilgi yoğunluğu fırsatı gizliyor</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li>Yapay zeka, SaaS ve girişim ekosisteminde <strong>fırsat penceresi zamanlamaya bağlı</strong></li>
+        <li>Yatırım turu, ürün lansmanı, regülasyon haberleri — erken yakalanırsa değerli</li>
+        <li>Onlarca kaynağı <strong>elle taramak sürdürülemez</strong>; sinyal gürültüde kaybolur</li>
+      </ul>
+    </div>
+    <div class="card center">
+      <div class="stat"><div class="n">8+1</div><div class="l">RSS + Bundle kaynağı</div></div>
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:.6em 0">
+      <div class="stat"><div class="n">2.573</div><div class="l">analiz edilen haber</div></div>
+    </div>
+  </div>
+  <p class="muted"><small>Çözüm: toplama → süzme → LLM analizi → pano + tahmin akışını tek hatta birleştiren otomatik bir sistem.</small></p>
+</section>
+
+<!-- 3. AMAÇ & MOTİVASYON -->
+<section data-notes="İki amaç var. Birincisi: elle tarama yükünü kaldıran, haberi eyleme dönük değerlendirmeye çeviren bir sistem. İkincisi, veri bilimi çekirdeği: günlük haber hacmi öngörülebilir mi? Bu hem kapasite planlaması hem gündem yoğunluğu için değerli.">
+  <span class="kicker">Amaç & Motivasyon</span>
+  <h2>İki hedef, tek veri hattı</h2>
+  <div class="cols">
+    <div class="card">
+      <h3 class="accent" style="font-size:1em">① Sistem hedefi</h3>
+      <ul>
+        <li>Çok kaynaklı haberi otomatik topla</li>
+        <li>Gürültüyü kural + LLM ile süz</li>
+        <li>Her haberi <strong>yapılandırılmış fırsat analizine</strong> çevir</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 class="accent2" style="font-size:1em">② Veri bilimi sorusu</h3>
+      <ul>
+        <li><strong>Günlük haber hacmi öngörülebilir mi?</strong></li>
+        <li>Kapasite planlaması (LLM bütçesi)</li>
+        <li>Gündem yoğunluğunun anlaşılması</li>
+      </ul>
+    </div>
+  </div>
+  <p class="center muted" style="margin-top:.6em"><small>Sunumun nicel çekirdeği → günlük haber hacminin klasik zaman serisi modelleriyle tahmini.</small></p>
+</section>
+
+<!-- 4. SİSTEM MİMARİSİ -->
+<section data-notes="Sistem altı adımlı bir hat. Kaynaklardan haber gelir; anahtar kelime ve kural filtresi; Türkçe çeviri ve isteğe bağlı web araştırması; LLM yapılandırılmış JSON üretir; SQLite'a yazılır; pano ve zaman serisi tahmini bunu kullanır.">
+  <span class="kicker">Sistem Mimarisi</span>
+  <h2>Uçtan uca veri hattı</h2>
+  <div class="pipe">
+    <div class="step">Kaynaklar<br>Bundle + 8 RSS</div>
+    <div class="arrow">→</div>
+    <div class="step">Anahtar kelime<br>+ ön-LLM filtre</div>
+    <div class="arrow">→</div>
+    <div class="step">Çeviri (TR)<br>+ web araştırma</div>
+    <div class="arrow">→</div>
+    <div class="step llm">LLM analizi<br>gpt-4o-mini · JSON</div>
+    <div class="arrow">→</div>
+    <div class="step">SQLite<br>kayıt</div>
+    <div class="arrow">→</div>
+    <div class="step">Pano +<br>Tahmin</div>
+  </div>
+  <div class="cols" style="margin-top:1em">
+    <div><span class="tag">requests/feedparser</span><span class="tag">trafilatura</span><span class="tag">OpenAI SDK</span></div>
+    <div><span class="tag">SQLite</span><span class="tag">FastAPI + Chart.js</span><span class="tag">statsmodels</span></div>
+  </div>
+</section>
+
+<!-- 5. VERİ SETİ -->
+<section data-notes="Veri seti: 28 Mart-2 Haziran 2026 arası 2573 haber. Kaynaklar Bundle ve sekiz RSS. Her kayıtta başlık, özet, kaynak, öncelik skoru, kategoriler. Tahmin için kayıtları güne toplayıp 67 günlük tek değişkenli seri elde ediyoruz.">
+  <span class="kicker">Veri Seti</span>
+  <h2>2.573 haber → 67 günlük seri</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li><strong>Dönem:</strong> 28 Mart – 2 Haziran 2026</li>
+        <li><strong>Kaynaklar:</strong> Bundle akışı + 8 RSS <br><small class="muted">(Webrazzi, TechCrunch, The Verge, VentureBeat, Sifted, Tech.eu, Crunchbase, ShiftDelete)</small></li>
+        <li><strong>Kayıt alanları:</strong> başlık, özet, kaynak, bağlantı, yayın zamanı, öncelik skoru (1–10), kategoriler</li>
+        <li><strong>Tahmin hedefi:</strong> günlük analiz edilen haber sayısı (count)</li>
+      </ul>
+    </div>
+    <div>
+      <div class="cols">
+        <div class="card stat"><div class="n">2.573</div><div class="l">haber</div></div>
+        <div class="card stat"><div class="n">67</div><div class="l">gün</div></div>
+      </div>
+      <div class="cols" style="margin-top:.6em">
+        <div class="card stat"><div class="n">50,8</div><div class="l">ort. haber/gün</div></div>
+        <div class="card stat"><div class="n">0–152</div><div class="l">min–maks</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. ÖN İŞLEME -->
+<section data-notes="Ham akış LLM'e ulaşmadan beş adımlı süzgeçten geçiyor: anahtar kelime, kısa başlık/kalıp filtresi, utm parametreleri yok sayılarak yinelenen eleme, Türkçe çeviri ve isteğe bağlı web araştırması. Sonra güne toplama; haber olmayan 11 gün sıfırla dolduruluyor.">
+  <span class="kicker">Ön İşleme</span>
+  <h2>Gürültüden temiz seriye</h2>
+  <div class="cols">
+    <div>
+      <ol>
+        <li><strong>Anahtar kelime süzme</strong> — yapay zeka, yatırım, startup, SaaS…</li>
+        <li><strong>Kural tabanlı ön-LLM filtre</strong> — çok kısa başlık & istenmeyen kalıpları ele</li>
+        <li><strong>Yinelenen eleme</strong> — <code>utm_*</code> yok sayılır, kararlı kimlik (stable_id)</li>
+        <li><strong>Türkçe çeviri</strong> — yabancı haber çevrilir, orijinal dil saklanır</li>
+        <li><strong>Web araştırması</strong> — bağlam zenginleştirme (opsiyonel)</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3 style="font-size:.95em">Seriye indirgeme</h3>
+      <ul>
+        <li>Kayıtlar <strong>oluşturma günümüne</strong> göre gruplanır</li>
+        <li>Haber olmayan günler <strong>0 ile doldurulur</strong> (11 sıfır gün)</li>
+        <li>Sonuç: düzenli, boşluksuz <strong>günlük frekanslı</strong> seri</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 7. YÖNTEM: LLM ANALİZİ -->
+<section data-notes="Süzgeçten geçen her haber için LLM, öncelik skoru, kategoriler ve fırsat değerlendirmesini içeren yapılandırılmış JSON üretir. Bu, serbest metni makine-okur sinyallere çevirir; literatürdeki LLM tabanlı finans/haber sinyal çıkarımıyla aynı çizgide.">
+  <span class="kicker alt">Yöntem — Nitel Katman</span>
+  <h2>LLM ile yapılandırılmış analiz</h2>
+  <div class="cols">
+    <div>
+      <p>Her haber <strong>gpt-4o-mini</strong>’ye gönderilir; model serbest metni <strong>yapılandırılmış JSON</strong>’a çevirir:</p>
+      <ul>
+        <li><strong>Öncelik skoru</strong> (1–10)</li>
+        <li><strong>Kategoriler</strong> (Yapay zeka, Yatırım/M&A, Ürün/SaaS…)</li>
+        <li><strong>Fırsat tezi</strong> ve kısa değerlendirme</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="muted"><small>Çıktı şeması (örnek)</small></p>
+      <pre style="font-size:.5em;background:#fff;border-radius:8px;padding:.6em;border:1px solid #e2e8f0">priority_score: 8
+categories: ["Yatırım / M&A"]
+opportunity_thesis: "…"
+highlight_bullets: [ "…", "…" ]</pre>
+      <p class="muted"><small>Serbest metin → makine-okur sinyal</small></p>
+    </div>
+  </div>
+</section>
+
+<!-- 8. YÖNTEM: ZAMAN SERİSİ -->
+<section data-notes="Nicel çekirdek: dört model. Naive son değeri tekrar eder; SMA-7 son yedi günün ortalaması; SES üstel düzleştirme; ARIMA 1,1,1. Walk-forward doğrulama: sadece geçmişi kullanarak son 13 günü tahmin. Ölçütler MAE, RMSE, MAPE. Ayrıca ADF/KPSS, ACF, mevsimsel ayrıştırma ile tanı.">
+  <span class="kicker">Yöntem — Nicel Çekirdek</span>
+  <h2>Tahmin modelleri & değerlendirme</h2>
+  <div class="cols">
+    <div class="card">
+      <h3 style="font-size:.95em">Karşılaştırılan modeller</h3>
+      <ul>
+        <li><strong>Naive</strong> — son değeri tekrar et</li>
+        <li><strong>SMA-7</strong> — son 7 günün ortalaması</li>
+        <li><strong>SES</strong> — üstel düzleştirme (α=0,35)</li>
+        <li><strong>ARIMA(1,1,1)</strong></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="font-size:.95em">Değerlendirme</h3>
+      <ul>
+        <li><strong>Walk-forward</strong> doğrulama (yalnız geçmiş)</li>
+        <li>Son <strong>13 günlük</strong> test penceresi</li>
+        <li>Ölçütler: <strong>MAE · RMSE · MAPE</strong></li>
+        <li>Tanı: <strong>ADF/KPSS</strong>, ACF, mevsimsel ayrıştırma</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 9. SONUÇ: MODEL KARŞILAŞTIRMA -->
+<section data-notes="En önemli sonuç: SMA-7 en iyi. Naive temele göre RMSE'de yüzde 34 iyileşme. Dikkat çekici: ARIMA bile basit hareketli ortalamayı geçemedi. Kısa ve gürültülü seride sade modeller daha sağlam — literatürle tutarlı.">
+  <span class="kicker">Sonuçlar</span>
+  <h2>SMA-7 en iyi model</h2>
+  <div class="cols">
+    <div>
+      <table>
+        <thead><tr><th>Model</th><th>MAE</th><th>RMSE</th><th>MAPE</th></tr></thead>
+        <tbody>
+          <tr><td>Naive</td><td>58,0</td><td>68,8</td><td>313%</td></tr>
+          <tr class="best"><td>SMA-7</td><td>38,9</td><td>45,2</td><td>220%</td></tr>
+          <tr><td>SES (α=0,35)</td><td>42,7</td><td>48,7</td><td>238%</td></tr>
+          <tr><td>ARIMA(1,1,1)</td><td>41,0</td><td>46,7</td><td>251%</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:.5em"><span class="card" style="display:inline-block"><strong class="green" style="color:var(--green)">≈ %34 RMSE iyileşmesi</strong> Naive temele göre</span></p>
+    </div>
+    <div class="center"><img class="fig" src="figures/02_model_compare.png" alt="Model karşılaştırma"></div>
+  </div>
+  <p class="muted"><small>ARIMA bile SMA-7’yi geçemedi → kısa/gürültülü seride <strong>parametre-cimrisi</strong> modeller daha sağlam.</small></p>
+</section>
+
+<!-- 10. SONUÇ: SERİ + TAHMİN -->
+<section class="center" data-notes="Gözlemlenen seri çok oynak, belirgin hafta sonu çöküşleri var. Turuncu çizgi 7 günlük tahmin; ortalama düzeyine, günde yaklaşık 50 habere yumuşak yakınsıyor.">
+  <span class="kicker">Sonuçlar</span>
+  <h2>Günlük seri ve 7 günlük tahmin</h2>
+  <img class="fig" src="figures/01_series_forecast.png" alt="Seri ve tahmin" style="max-height:470px">
+  <p class="muted"><small>Yüksek oynaklık + hafta sonu çöküşleri; tahmin ortalama düzeye (≈50 haber/gün) yakınsıyor.</small></p>
+</section>
+
+<!-- 11. SONUÇ: TANI -->
+<section data-notes="Tanı sonuçları model seçimini açıklıyor. ADF ve KPSS: seri durağan, güçlü trend yok. Hafta sonu ortalaması hafta içinin yarısı — oran 0,47. Ama lag-7 otokorelasyonu zayıf: haftalık örüntü deterministik döngü değil, hafta içi/hafta sonu seviye farkı. Bu yüzden mevsimsel ARIMA yerine kısa pencereli ortalama yetiyor.">
+  <span class="kicker">Sonuçlar — Tanı</span>
+  <h2>Neden basit model yetiyor?</h2>
+  <div class="cols">
+    <div class="center"><img class="fig" src="figures/03_dow.png" style="max-height:215px"><br>
+      <img class="fig" src="figures/04_acf.png" style="max-height:185px; margin-top:.4em"></div>
+    <div style="font-size:.82em">
+      <ul>
+        <li><strong>Durağan:</strong> ADF (p≈0) ve KPSS (p&gt;0,1) uyumlu — güçlü trend yok</li>
+        <li><strong>Hafta sonu etkisi:</strong> hafta sonu/hafta içi oranı <strong class="accent2">0,47</strong></li>
+        <li><strong>Haftalık ACF zayıf</strong> (lag-7 = 0,17) → deterministik döngü değil, <strong>seviye farkı</strong></li>
+      </ul>
+      <div class="card"><small>Sonuç: mevsimsel ARIMA’ya gerek yok; <strong>kısa pencereli hareketli ortalama</strong> örüntüyü yakalıyor.</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- 12. DEĞERLENDİRME -->
+<section data-notes="Özetle: uçtan uca hat kuruldu, 2573 kayıt üretti; SMA-7 hacmi en iyi tahmin etti. Sınırlılıklar: kısa seri, sıfır günler, MAPE'yi şişiren küçük değerler. Gelecek: tatil/hafta-günü dışsal değişkenleri, sayım verisine uygun Poisson modeller, kategori bazlı seriler.">
+  <span class="kicker">Değerlendirme</span>
+  <h2>Sonuç, sınırlılıklar, gelecek</h2>
+  <div class="cols">
+    <div class="card">
+      <h3 class="green" style="font-size:.95em;color:var(--green)">✓ Elde edilenler</h3>
+      <ul>
+        <li>Çalışan uçtan uca hat + pano</li>
+        <li>2.573 yapılandırılmış kayıt</li>
+        <li>SMA-7: Naive’e göre <strong>%34 RMSE↓</strong></li>
+        <li>Durağanlık & hafta içi etkisi doğrulandı</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 class="accent2" style="font-size:.95em">⟳ Sınırlılık & gelecek</h3>
+      <ul>
+        <li>Kısa seri (67 gün) · sıfır günler</li>
+        <li>MAPE küçük değerlerde şişiyor</li>
+        <li><strong>Dışsal değişkenler</strong> (tatil, gün)</li>
+        <li><strong>Poisson/negatif binom</strong> sayım modelleri</li>
+        <li>Kategori bazlı ayrı seriler</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 13. KAPANIŞ -->
+<section class="title center" data-notes="Teşekkürler. Sorularınızı almaktan memnuniyet duyarım.">
+  <h1>Teşekkürler</h1>
+  <p class="lead muted">Sorular?</p>
+  <p style="margin-top:1.4em"><strong>Mehmet Sarı · Mustafa Nail Kağan Ünver</strong><br><small class="muted">Haber Akışlarından Girişim Fırsatı Tespiti ve Hacim Tahmini</small></p>
+</section>
+
+</div></div>
+
+<div class="footer">Veri Bilimi Projesi · M. Sarı · M. N. K. Ünver</div>
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/dist/reveal.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/plugin/notes/notes.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@4.6.1/plugin/highlight/highlight.js"></script>
+<script>
+  Reveal.initialize({
+    hash: true,
+    center: false,
+    slideNumber: 'c/t',
+    transition: 'slide',
+    width: 1280, height: 720, margin: 0.04,
+    plugins: [ RevealNotes, RevealHighlight ]
+  });
+</script>
+</body>
+</html>

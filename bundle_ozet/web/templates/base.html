@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{% block title %}Bundle Özet{% endblock %}</title>
+  <link rel="stylesheet" href="{{ request.url_for('static', path='style.css') }}"/>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="/" class="logo">Bundle <span class="logo-accent">Özet</span></a>
+      <span class="tagline"><a href="/dashboard">Grafikler</a> · <a href="/girisim-fabrikasi">Girişim Fabrikası</a> · <a href="/health">durum</a></span>
+    </div>
+  </header>
+  <main class="main">{% block content %}{% endblock %}</main>
+  <footer class="site-footer">
+    <p>Yerel pano — veriler bu bilgisayarda kalır.</p>
+  </footer>
+</body>
+</html>

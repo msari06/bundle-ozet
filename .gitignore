@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.env
+.pytest_cache/
+.mypy_cache/
+.claude/
+.cursor/
+haberler.json
+*.db
+*.sqlite3

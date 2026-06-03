@@ -1,0 +1,204 @@
+# Bundle özet — örnek yapılandırma
+user_agent: "bundle-ozet/0.1 (+local; opportunity alerts)"
+
+keywords:
+  - yapay zeka
+  - yapayzeka
+  - ai
+  - artificial intelligence
+  - openai
+  - llm
+  - automation
+  - otomasyon
+  - chatgpt
+  - claude
+  - gemini
+  - girişim
+  - girisim
+  - startup
+  - founder
+  - kurucu
+  - yatırım
+  - yatirim
+  - yatırım turu
+  - funding
+  - series a
+  - unicorn
+  - saas
+  - venture
+  - vc
+  - fintech
+  - e-commerce
+  - ecommerce
+  - marketplace
+  - analytics
+  - melek yatırım
+
+keyword_case_insensitive: true
+
+bundle:
+  locale: tr
+  pages:
+    - /gundem
+    - /bilim
+    - /finans
+    - /teknoloji
+  # Düşük = daha anlık; Bundle ToS ve kota — çok agresif yapmayın (ör. ≥60 sn önerilir)
+  poll_seconds: 90
+
+rss:
+  # RSS genelde daha yavaş güncellenir; Bundle’dan daha seyrek yoklanabilir
+  poll_seconds: 300
+  # RSS istekleri için tarayıcı benzeri UA (varsayılan kodda); 403 alırsanız burayı özelleştirin veya kaynağı kaldırın
+  # feed_user_agent: "Mozilla/5.0 ..."
+  sources:
+    - name: "Webrazzi"
+      url: "https://webrazzi.com/feed/"
+    - name: "ShiftDelete"
+      url: "https://shiftdelete.net/feed"
+    - name: "TechCrunch"
+      url: "https://techcrunch.com/feed/"
+    - name: "The Verge"
+      url: "https://www.theverge.com/rss/index.xml"
+    - name: "VentureBeat AI"
+      url: "https://venturebeat.com/category/ai/feed/"
+    - name: "Sifted"
+      url: "https://sifted.eu/feed"
+    # EU-Startups feed sık Cloudflare 403 verir; yerine Tech.eu (200).
+    - name: "Tech.eu"
+      url: "https://tech.eu/feed/"
+    - name: "Crunchbase News"
+      url: "https://news.crunchbase.com/feed/"
+
+# Anahtar kelime sonrası, LLM öncesi (çok kısa başlık / hariç kalıplar)
+pre_llm:
+  enabled: true
+  min_title_length: 8
+  exclude_title_substrings:
+    - süper lig
+    - maç özeti
+    - iddaa
+    - magazin
+
+# true: haber linkinden gövde çekilir (trafilatura; pyproject bağımlılığı gerekir)
+# only_when_keywords doluysa yalnızca bu kelimelerden biri eşleşirse gövde çekilir (token tasarrufu)
+fetch_article:
+  enabled: false
+  max_chars: 8000
+  timeout_seconds: 18
+  only_when_keywords:
+    - seed
+    - series
+    - yatırım
+    - yatirim
+    - funding
+    - raises
+    - turu
+
+# true: başlık + kısaltılmış özetle DDG; çeviriden önce çalışır (İngilizce kaynaklarda daha tutarlı sonuç)
+research:
+  enabled: true
+  max_results: 5
+  timeout_seconds: 12
+  max_snippet_chars: 280
+  query_max_chars: 240
+  duckduckgo_kl: us-en
+  append_to_query: ""
+
+# Yabancı haberler için Türkçe çeviri; quality_mode: balanced | high
+translation:
+  enabled: true
+  quality_mode: high
+
+llm:
+  provider: openai
+  model: gpt-4o-mini
+  anthropic_model: claude-3-5-haiku-20241022
+  base_url: null
+  min_priority_to_notify: 5
+  # Bir turda en fazla kaç haber LLM’den geçer; artırırsanız maliyet ve gecikme artar
+  max_analyses_per_cycle: 12
+  daily_max_analyses: 200
+  # İşlenemeyen kuyruk varken sonraki bekleme en fazla bu kadar (sn)
+  backlog_resleep_seconds: 15
+
+notify:
+  use_notify_send: true
+  desktop_entry: "Bundle Özet"
+  show_popup_window: false
+  popup_min_priority: 8
+  quiet_hours_start: null
+  quiet_hours_end: null
+  hint_transient: true
+  try_action_button: false
+
+# Slack / Telegram / e-posta (bildirimle birlikte; ortam veya burada URL/token)
+# *_min_priority null ise masaüstü ile aynı eşik (llm.min_priority_to_notify) kullanılır
+channels:
+  slack_webhook_url: null
+  slack_min_priority: null
+  telegram_bot_token: null
+  telegram_chat_id: null
+  telegram_min_priority: null
+  email_enabled: false
+  email_min_priority: null
+  smtp_host: localhost
+  smtp_port: 587
+  smtp_use_tls: true
+  smtp_user: ""
+  smtp_password: ""
+  smtp_from: ""
+  smtp_to: []
+  email_subject_prefix: "[Bundle Özet] "
+
+# LLM ile haber kategorileri (JSON categories); panoda filtre ve rozetler
+categories:
+  enabled: true
+  max_per_item: 3
+  allowed_labels:
+    - "Yapay zeka"
+    - "Girişim / Startup"
+    - "Yatırım / M&A"
+    - "Ürün / SaaS"
+    - "Regülasyon / Politika"
+    - "Pazar / Trend"
+    - "Donanım / Altyapı"
+    - "Diğer"
+  # Serbest etiket için: allowed_labels: [] ve max_per_item: 4
+
+# Yerel detay panosu (tarayıcı); bildirimdeki "Detay:" linki buraya gider
+ui:
+  enabled: true
+  host: "127.0.0.1"
+  port: 8743
+  open_browser_on_start: false
+  public_base_url: null
+  list_limit: 100
+  page_size: 20
+
+data_dir: "~/.local/share/bundle-ozet"
+system_prompt_file: "system_prompt.md"
+# Kurucu bağlamı: founder_context.example.md dosyasını kopyalayıp doldurun
+founder_context: ""
+founder_context_file: null
+founder_context_max_chars: 8000
+
+# --digest-text için liste uzunluğu
+digest:
+  enabled: false
+  list_limit: 50
+
+# Grafik panosu: /dashboard ve /api/stats.json; LLM yönetici özeti POST /api/dashboard-summary
+dashboard:
+  max_rows_scan: 5000
+  summary_max_alerts: 35
+  summary_enabled: true
+
+startup_factory:
+  enabled: true
+  max_alerts_daily: 80
+  max_alerts_weekly: 180
+  max_alerts_monthly: 350
+
+# API anahtarı olmadan davranışı görmek için true yapın
+dry_run_llm: false

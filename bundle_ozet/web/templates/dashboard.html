@@ -1,0 +1,815 @@
+{% extends "base.html" %}
+{% block title %}Grafik pano — Bundle Özet{% endblock %}
+{% block content %}
+<div class="dashboard-page">
+<nav class="breadcrumb"><a href="/">← Kayıtlar</a></nav>
+<h1 class="page-title">Grafik pano</h1>
+<p class="dashboard-lead muted">
+  Son <strong id="stat-rows">…</strong> kayıt üzerinden özet. Kategori sayıları etiket tekrarıdır (bir haber birden fazla etiket taşıyabilir).
+</p>
+
+<section class="dashboard-forecast-panel panel-corr" id="forecast-panel">
+  <div class="forecast-panel-head">
+    <h2 class="section-title">Zaman serisi tahmini (günlük haber sayısı)</h2>
+    <div class="forecast-toolbar">
+      <label class="toolbar-label">İleri tahmin
+        <select id="forecast-horizon" class="toolbar-select">
+          <option value="7" selected>7 gün</option>
+          <option value="14">14 gün</option>
+          <option value="21">21 gün</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-search" id="btn-forecast-refresh">Yenile</button>
+      <a class="btn btn-search" href="/api/timeseries.csv" download="daily_timeseries.csv">CSV indir</a>
+    </div>
+  </div>
+  <p class="muted" id="forecast-meta">Yükleniyor…</p>
+  <p class="forecast-legend muted">
+    <span class="legend-swatch legend-weekend"></span> Hafta sonu (Cmt–Paz) arka plan vurgusu
+    <span class="legend-swatch legend-weekday"></span> Hafta içi
+  </p>
+  <figure class="dashboard-chart forecast-chart-figure">
+    <div class="dashboard-chart-canvas-wrap forecast-chart-wrap">
+      <canvas id="forecast-combined-chart" role="img" aria-label="Günlük haber sayısı ve tahmin grafiği"></canvas>
+    </div>
+  </figure>
+
+  <div class="pattern-analysis" id="pattern-analysis" hidden>
+    <h3 class="forecast-subtitle">Zaman serisi tanı analizi</h3>
+    <p class="muted pattern-method" id="pattern-method"></p>
+    <ul class="pattern-findings" id="pattern-findings"></ul>
+    <div class="pattern-cards" id="pattern-cards"></div>
+    <div class="pattern-charts-row">
+      <figure class="dashboard-chart pattern-mini-chart">
+        <h4 class="pattern-mini-title">Haftanın gününe göre ortalama hacim</h4>
+        <div class="dashboard-chart-canvas-wrap pattern-dow-wrap">
+          <canvas id="pattern-dow-chart"></canvas>
+        </div>
+      </figure>
+      <figure class="dashboard-chart pattern-mini-chart">
+        <h4 class="pattern-mini-title">Otokorelasyon (ACF)</h4>
+        <div class="dashboard-chart-canvas-wrap pattern-acf-wrap">
+          <canvas id="pattern-acf-chart"></canvas>
+        </div>
+      </figure>
+    </div>
+  </div>
+
+  <div class="forecast-metrics-wrap" id="forecast-metrics-wrap" hidden>
+    <h3 class="forecast-subtitle">Walk-forward model karşılaştırması</h3>
+    <table class="forecast-metrics-table" id="forecast-metrics-table">
+      <thead>
+        <tr><th>Model</th><th>MAE</th><th>RMSE</th><th>MAPE %</th><th>Test günü</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="summary-status muted" id="forecast-error" hidden></p>
+</section>
+
+<section class="dashboard-summary-panel" id="summary-panel">
+  <h2 class="section-title">Yönetici özeti (LLM)</h2>
+  {% if summary_enabled %}
+  <p class="muted">Son analizlerden tek seferlik Türkçe özet üretir (ek API maliyeti).</p>
+  <button type="button" class="btn btn-primary" id="btn-summary">Özet üret</button>
+  <p class="summary-status muted" id="summary-status" hidden>Üretiliyor…</p>
+  <pre class="summary-output" id="summary-output" hidden></pre>
+  {% else %}
+  <p class="muted">Yapılandırmada kapalı (<code>dashboard.summary_enabled: false</code>).</p>
+  {% endif %}
+  {% if dry_run_llm %}
+  <p class="muted">Dry-run modu: özet metni yerel örnek olabilir.</p>
+  {% endif %}
+</section>
+
+<section class="dashboard-corr panel-corr" id="corr-panel" hidden>
+  <h2 class="section-title">Korelasyon ipucu (Yapay zeka etiketi)</h2>
+  <p id="corr-text" class="prose"></p>
+</section>
+
+<div class="dashboard-grid" id="dashboard-grid">
+  <p class="dashboard-loading" id="dashboard-loading">Veri yükleniyor…</p>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+<script>
+(function () {
+  const RED = '#e31e24';
+  const AMBER = '#f59e0b';
+  const MUTED = '#6b7280';
+  const TEXT = '#e5e7eb';
+  const GRID = '#2e2e2e';
+
+  Chart.defaults.color = TEXT;
+  Chart.defaults.borderColor = GRID;
+
+  function truncateLabel(s, maxLen) {
+    var t = String(s || '');
+    return t.length > maxLen ? t.slice(0, maxLen - 1) + '…' : t;
+  }
+
+  function card(title, canvasId) {
+    const fig = document.createElement('figure');
+    fig.className = 'dashboard-chart';
+    const h = document.createElement('h3');
+    h.className = 'dashboard-chart-title';
+    h.textContent = title;
+    const wrap = document.createElement('div');
+    wrap.className = 'dashboard-chart-canvas-wrap';
+    const cv = document.createElement('canvas');
+    cv.id = canvasId;
+    cv.setAttribute('role', 'img');
+    wrap.appendChild(cv);
+    fig.appendChild(h);
+    fig.appendChild(wrap);
+    return fig;
+  }
+
+  function barChart(ctx, labels, data, horizontal) {
+    var maxLab = horizontal ? 28 : 14;
+    var safeLabels = labels.map(function (l) { return truncateLabel(l, maxLab); });
+    var xScale = {
+      ticks: { color: MUTED, maxTicksLimit: horizontal ? 12 : 16, autoSkip: true },
+      grid: { color: GRID },
+    };
+    var yScale = {
+      ticks: { color: MUTED, maxTicksLimit: horizontal ? 16 : 12, autoSkip: true },
+      grid: { color: GRID },
+    };
+    return new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: safeLabels,
+        datasets: [{
+          label: 'Adet',
+          data,
+          backgroundColor: RED + 'cc',
+          borderWidth: 0,
+          maxBarThickness: horizontal ? 22 : 48,
+        }],
+      },
+      options: {
+        indexAxis: horizontal ? 'y' : 'x',
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { left: 2, right: 6, top: 4, bottom: 4 } },
+        plugins: { legend: { display: false } },
+        scales: horizontal ? { x: xScale, y: yScale } : { x: xScale, y: yScale },
+      },
+    });
+  }
+
+  function doughnutChart(ctx, labels, data) {
+    var safeLabels = labels.map(function (l) { return truncateLabel(l, 36); });
+    return new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: safeLabels,
+        datasets: [{
+          data,
+          backgroundColor: [
+            RED, '#b91c1c', AMBER, '#78716c', '#44403c', '#57534e',
+            '#991b1b', '#ea580c', '#ca8a04', '#65a30d',
+          ],
+          borderWidth: 1,
+          borderColor: '#0f0f0f',
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { left: 4, right: 8, top: 4, bottom: 4 } },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: TEXT, boxWidth: 10, font: { size: 11 } },
+          },
+        },
+      },
+    });
+  }
+
+  async function loadStats() {
+    const res = await fetch('/api/stats.json');
+    if (!res.ok) throw new Error('stats ' + res.status);
+    return res.json();
+  }
+
+  function renderCorrelation(s) {
+    const c = s.correlation_hint;
+    if (!c) return;
+    const el = document.getElementById('corr-panel');
+    const tx = document.getElementById('corr-text');
+    const a = c.avg_priority_with_ai_category;
+    const b = c.avg_priority_without_ai_category;
+    if (a == null && b == null) return;
+    el.hidden = false;
+    tx.textContent =
+      (c.note || '') +
+      ' Yapay zeka etiketi olan kayıtlar: ortalama skor ' +
+      (a != null ? a : '—') +
+      ' (n=' +
+      (c.count_with_ai_tag || 0) +
+      '). Olmayanlar: ' +
+      (b != null ? b : '—') +
+      ' (n=' +
+      (c.count_without_ai_tag || 0) +
+      ').';
+  }
+
+  var forecastChart = null;
+  var patternDowChart = null;
+  var patternAcfChart = null;
+  var WEEKEND_SHADE = 'rgba(245, 158, 11, 0.1)';
+
+  function parseIsoDate(s) {
+    var p = String(s || '').split('-');
+    if (p.length < 3) return null;
+    return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+  }
+
+  function isWeekendDateStr(s) {
+    var d = parseIsoDate(s);
+    if (!d) return false;
+    var wd = d.getDay();
+    return wd === 0 || wd === 6;
+  }
+
+  var weekendShadePlugin = {
+    id: 'weekendShade',
+    beforeDatasetsDraw: function (chart) {
+      var xScale = chart.scales.x;
+      var area = chart.chartArea;
+      if (!xScale || !area) return;
+      var labels = chart.data.labels || [];
+      var ctx = chart.ctx;
+      labels.forEach(function (label, i) {
+        if (!isWeekendDateStr(label)) return;
+        var x = xScale.getPixelForValue(i);
+        var w;
+        if (labels.length < 2) {
+          w = area.width;
+        } else if (i === 0) {
+          w = Math.abs(xScale.getPixelForValue(1) - x);
+        } else if (i === labels.length - 1) {
+          w = Math.abs(x - xScale.getPixelForValue(i - 1));
+        } else {
+          w = Math.abs(xScale.getPixelForValue(i + 1) - xScale.getPixelForValue(i - 1)) / 2;
+        }
+        ctx.save();
+        ctx.fillStyle = WEEKEND_SHADE;
+        ctx.fillRect(x - w / 2, area.top, w, area.bottom - area.top);
+        ctx.restore();
+      });
+    },
+  };
+
+  function patternCard(title, lines) {
+    var art = document.createElement('article');
+    art.className = 'pattern-card';
+    var h = document.createElement('h4');
+    h.textContent = title;
+    var ul = document.createElement('ul');
+    (lines || []).forEach(function (line) {
+      if (!line) return;
+      var li = document.createElement('li');
+      li.textContent = line;
+      ul.appendChild(li);
+    });
+    art.appendChild(h);
+    art.appendChild(ul);
+    return art;
+  }
+
+  function renderPatternAnalysis(pa) {
+    var panel = document.getElementById('pattern-analysis');
+    if (!panel) return;
+    if (!pa || pa.empty) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    var method = document.getElementById('pattern-method');
+    if (method) method.textContent = pa.methodology_note || '';
+    var ulFind = document.getElementById('pattern-findings');
+    if (ulFind) {
+      ulFind.innerHTML = '';
+      (pa.findings || []).forEach(function (f) {
+        var li = document.createElement('li');
+        li.textContent = f;
+        ulFind.appendChild(li);
+      });
+    }
+    var cards = document.getElementById('pattern-cards');
+    if (cards) {
+      cards.innerHTML = '';
+      var st = pa.summary_stats || {};
+      cards.appendChild(patternCard('Özet', [
+        'Gün: ' + (pa.n_days || 0) + ', sıfır gün: ' + (pa.zero_days || 0),
+        'Ort: ' + (st.mean != null ? st.mean : '—') + ', σ: ' + (st.std != null ? st.std : '—'),
+        'Min–max: ' + (st.min != null ? st.min : '—') + ' – ' + (st.max != null ? st.max : '—'),
+      ]));
+      var tr = pa.trend || {};
+      cards.appendChild(patternCard('Trend', [
+        'Etiket: ' + (tr.label || '—'),
+        'Eğim: ' + (tr.slope_per_day != null ? tr.slope_per_day : '—') + ' haber/gün',
+        '1. yarı / 2. yarı: ' + (tr.first_half_mean != null ? tr.first_half_mean : '—') +
+          ' / ' + (tr.second_half_mean != null ? tr.second_half_mean : '—'),
+      ]));
+      var sea = pa.seasonality || {};
+      cards.appendChild(patternCard('Mevsimsellik', [
+        'Haftalık örüntü: ' + (sea.weekly_pattern_detected ? 'evet' : 'hayır'),
+        sea.acf && sea.acf[1] ? 'ACF lag-1: ' + sea.acf[1].value : '',
+        sea.acf && sea.acf[7] ? 'ACF lag-7: ' + sea.acf[7].value : '',
+      ]));
+      var wk = pa.weekend_effect || {};
+      cards.appendChild(patternCard('Hafta sonu', [
+        'Hafta içi ort: ' + (wk.weekday_mean != null ? wk.weekday_mean : '—'),
+        'Hafta sonu ort: ' + (wk.weekend_mean != null ? wk.weekend_mean : '—'),
+        wk.weekend_to_weekday_ratio != null
+          ? 'Oran (hs / hi): ' + wk.weekend_to_weekday_ratio
+          : '',
+      ]));
+      var stat = pa.stationarity || {};
+      var statLines = [stat.interpretation || 'Durağanlık testi yok.'];
+      if (stat.adf && stat.adf.pvalue != null) {
+        statLines.push('ADF p=' + stat.adf.pvalue + (stat.adf.stationary_at_5pct ? ' (durağan sinyali)' : ''));
+      }
+      if (stat.kpss && stat.kpss.pvalue != null) {
+        statLines.push('KPSS p=' + stat.kpss.pvalue);
+      }
+      cards.appendChild(patternCard('Durağanlık', statLines));
+      var dec = pa.decomposition || {};
+      cards.appendChild(patternCard('Ayrıştırma', dec.available
+        ? [
+            'Trend Δ: ' + (dec.trend_mean_change != null ? dec.trend_mean_change : '—'),
+            'Mevsim genliği: ' + (dec.seasonal_amplitude != null ? dec.seasonal_amplitude : '—'),
+            'Artık σ: ' + (dec.residual_std != null ? dec.residual_std : '—'),
+          ]
+        : [dec.note || 'Yetersiz veri']));
+    }
+    var dow = (pa.seasonality && pa.seasonality.dow_averages) || {};
+    var dowLabels = Object.keys(dow);
+    var dowVals = dowLabels.map(function (k) { return dow[k]; });
+    var acf = (pa.seasonality && pa.seasonality.acf) || [];
+    var acfLabels = acf.map(function (a) { return 'L' + a.lag; });
+    var acfVals = acf.map(function (a) { return a.value; });
+    var dowCv = document.getElementById('pattern-dow-chart');
+    var acfCv = document.getElementById('pattern-acf-chart');
+    if (patternDowChart) patternDowChart.destroy();
+    if (patternAcfChart) patternAcfChart.destroy();
+    if (dowCv && dowLabels.length) {
+      patternDowChart = new Chart(dowCv.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: dowLabels,
+          datasets: [{
+            label: 'Ortalama count',
+            data: dowVals,
+            backgroundColor: dowLabels.map(function (l) {
+              return l === 'Cmt' || l === 'Paz' ? AMBER + 'cc' : RED + '99';
+            }),
+            borderWidth: 0,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: MUTED } },
+            y: { ticks: { color: MUTED }, grid: { color: GRID }, beginAtZero: true },
+          },
+        },
+      });
+    }
+    if (acfCv && acfVals.length) {
+      patternAcfChart = new Chart(acfCv.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: acfLabels,
+          datasets: [{
+            label: 'ACF',
+            data: acfVals,
+            backgroundColor: RED + 'aa',
+            borderWidth: 0,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: MUTED, maxRotation: 0, autoSkip: true } },
+            y: {
+              ticks: { color: MUTED },
+              grid: { color: GRID },
+              min: -1,
+              max: 1,
+            },
+          },
+        },
+      });
+    }
+  }
+
+  function renderForecastMetrics(metrics, bestModel) {
+    var wrap = document.getElementById('forecast-metrics-wrap');
+    var tbody = document.querySelector('#forecast-metrics-table tbody');
+    if (!wrap || !tbody || !metrics || !metrics.length) return;
+    tbody.innerHTML = '';
+    metrics.forEach(function (m) {
+      var tr = document.createElement('tr');
+      if (m.model === bestModel) tr.className = 'forecast-metrics-best';
+      tr.innerHTML =
+        '<td>' + m.model + '</td><td>' + m.mae + '</td><td>' + m.rmse +
+        '</td><td>' + m.mape + '</td><td>' + m.n_test + '</td>';
+      tbody.appendChild(tr);
+    });
+    wrap.hidden = false;
+  }
+
+  function renderForecastChart(history, forecast, patternAnalysis) {
+    var canvas = document.getElementById('forecast-combined-chart');
+    if (!canvas) return;
+    var hist = history && history.length ? history : [];
+    var fc = forecast && forecast.length ? forecast : [];
+    if (!hist.length && !fc.length) return;
+
+    var labels = hist.map(function (d) { return d.date; }).concat(
+      fc.map(function (d) { return d.date; })
+    );
+    var weekendByDate = {};
+    (patternAnalysis && patternAnalysis.days || []).forEach(function (d) {
+      weekendByDate[d.date] = !!d.is_weekend;
+    });
+
+    function weekendAt(idx) {
+      var label = labels[idx];
+      if (weekendByDate[label] != null) return weekendByDate[label];
+      return isWeekendDateStr(label);
+    }
+    var actual = hist.map(function (d) { return d.count; }).concat(
+      fc.map(function () { return null; })
+    );
+    var predicted = hist.map(function () { return null; }).concat(
+      fc.map(function (d) { return d.value; })
+    );
+    if (hist.length && fc.length) {
+      predicted[hist.length - 1] = hist[hist.length - 1].count;
+    }
+
+    var showPoints = hist.length <= 40;
+    if (forecastChart) forecastChart.destroy();
+    forecastChart = new Chart(canvas.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: 'Gerçekleşen (günlük count)',
+            data: actual,
+            borderColor: RED,
+            backgroundColor: RED + '33',
+            fill: true,
+            tension: 0.2,
+            pointRadius: function (ctx) {
+              if (!showPoints || ctx.datasetIndex !== 0) return 0;
+              return weekendAt(ctx.dataIndex) ? 6 : 3;
+            },
+            pointBackgroundColor: function (ctx) {
+              if (!showPoints || ctx.datasetIndex !== 0) return RED;
+              return weekendAt(ctx.dataIndex) ? AMBER : RED;
+            },
+            pointBorderColor: TEXT,
+            pointBorderWidth: 1,
+          },
+          {
+            label: 'Tahmin',
+            data: predicted,
+            borderColor: AMBER,
+            borderDash: [6, 4],
+            fill: false,
+            tension: 0.2,
+            pointRadius: function (ctx) {
+              if (ctx.datasetIndex !== 1 || predicted[ctx.dataIndex] == null) return 0;
+              return weekendAt(ctx.dataIndex) ? 5 : 4;
+            },
+            pointBackgroundColor: AMBER,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { color: TEXT } } },
+        scales: {
+          x: { ticks: { color: MUTED, maxRotation: 45, autoSkip: true } },
+          y: {
+            ticks: { color: MUTED },
+            grid: { color: GRID },
+            beginAtZero: true,
+          },
+        },
+      },
+      plugins: [weekendShadePlugin],
+    });
+  }
+
+  async function loadForecast() {
+    var meta = document.getElementById('forecast-meta');
+    var err = document.getElementById('forecast-error');
+    var sel = document.getElementById('forecast-horizon');
+    var horizon = sel ? parseInt(sel.value, 10) || 7 : 7;
+    if (meta) meta.textContent = 'Tahmin hesaplanıyor…';
+    if (err) err.hidden = true;
+    try {
+      var res = await fetch('/api/forecast.json?horizon=' + horizon);
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        throw new Error(String(data.detail || res.statusText || res.status));
+      }
+      var hist = data.history || [];
+      var fc = data.forecast || [];
+      if (meta) {
+        meta.textContent =
+          'Dönem: ' + (data.date_from || '—') + ' – ' + (data.date_to || '—') +
+          ' · ' + (data.n_days || 0) + ' gün · en iyi model: ' + (data.best_model || '—');
+      }
+      renderForecastChart(hist, fc, data.pattern_analysis);
+      renderPatternAnalysis(data.pattern_analysis);
+      renderForecastMetrics(data.metrics || [], data.best_model);
+    } catch (e) {
+      if (meta) meta.textContent = '';
+      if (err) {
+        err.textContent = 'Tahmin yüklenemedi: ' + String(e);
+        err.hidden = false;
+      }
+    }
+  }
+
+  document.getElementById('forecast-horizon')?.addEventListener('change', loadForecast);
+  document.getElementById('btn-forecast-refresh')?.addEventListener('click', loadForecast);
+  loadForecast();
+
+  document.getElementById('btn-summary')?.addEventListener('click', async function () {
+    const out = document.getElementById('summary-output');
+    const st = document.getElementById('summary-status');
+    out.hidden = true;
+    st.hidden = false;
+    try {
+      const r = await fetch('/api/dashboard-summary', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      st.hidden = true;
+      if (!r.ok) {
+        var d = j.detail;
+        var msg = typeof d === 'string' ? d : (Array.isArray(d) ? JSON.stringify(d) : r.statusText);
+        out.textContent = 'Hata: ' + msg;
+        out.hidden = false;
+        return;
+      }
+      out.textContent = j.summary || '';
+      out.hidden = false;
+    } catch (e) {
+      st.hidden = true;
+      out.textContent = String(e);
+      out.hidden = false;
+    }
+  });
+
+  loadStats()
+    .then(function (s) {
+      document.getElementById('dashboard-loading').remove();
+      document.getElementById('stat-rows').textContent = String(s.scan?.rows_used ?? 0);
+
+      const grid = document.getElementById('dashboard-grid');
+      renderCorrelation(s);
+
+      let n = 0;
+      function add(title, id) {
+        n += 1;
+        grid.appendChild(card(title, 'c' + n));
+        return document.getElementById('c' + n);
+      }
+
+      const daily = s.time_series_daily || [];
+      if (daily.length) {
+        const ctx = add('Günlük haber sayısı ve ortalama öncelik', 'c1').getContext('2d');
+        new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: daily.map(function (d) { return d.date; }),
+            datasets: [
+              {
+                label: 'Haber sayısı',
+                data: daily.map(function (d) { return d.count; }),
+                borderColor: RED,
+                backgroundColor: RED + '33',
+                fill: true,
+                tension: 0.2,
+                yAxisID: 'y',
+              },
+              {
+                label: 'Ort. skor',
+                data: daily.map(function (d) { return d.avg_priority; }),
+                borderColor: AMBER,
+                borderDash: [4, 4],
+                tension: 0.2,
+                yAxisID: 'y1',
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { left: 4, right: 8, top: 4, bottom: 4 } },
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { color: TEXT } } },
+            scales: {
+              x: {
+                ticks: { color: MUTED, maxRotation: 45, maxTicksLimit: 18, autoSkip: true },
+              },
+              y: {
+                type: 'linear',
+                position: 'left',
+                title: { display: true, text: 'Adet', color: MUTED },
+                ticks: { color: MUTED },
+                grid: { color: GRID },
+              },
+              y1: {
+                type: 'linear',
+                position: 'right',
+                title: { display: true, text: 'Ort. skor', color: MUTED },
+                ticks: { color: MUTED },
+                grid: { drawOnChartArea: false },
+              },
+            },
+          },
+        });
+        const ctxBg = add('Günlük Bundle vs global (yığılmış)', 'cstack').getContext('2d');
+        new Chart(ctxBg, {
+          type: 'bar',
+          data: {
+            labels: daily.map(function (d) { return d.date; }),
+            datasets: [
+              {
+                label: 'Bundle',
+                data: daily.map(function (d) { return d.bundle_count; }),
+                backgroundColor: RED + 'dd',
+                stack: 'g',
+              },
+              {
+                label: 'Global',
+                data: daily.map(function (d) { return d.global_count; }),
+                backgroundColor: MUTED + 'cc',
+                stack: 'g',
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { left: 4, right: 8, top: 4, bottom: 4 } },
+            plugins: { legend: { labels: { color: TEXT } } },
+            scales: {
+              x: {
+                stacked: true,
+                ticks: {
+                  color: MUTED,
+                  maxRotation: 45,
+                  maxTicksLimit: 18,
+                  autoSkip: true,
+                },
+                grid: { color: GRID },
+              },
+              y: {
+                stacked: true,
+                ticks: { color: MUTED },
+                grid: { color: GRID },
+              },
+            },
+          },
+        });
+      }
+
+      const weekly = s.time_series_weekly || [];
+      if (weekly.length) {
+        const ctx = add('Haftalık toplam haber', 'c2').getContext('2d');
+        barChart(
+          ctx,
+          weekly.map(function (w) { return w.week_start; }),
+          weekly.map(function (w) { return w.count; }),
+          false
+        );
+      }
+
+      const ph = s.priority_histogram || [];
+      if (ph.length) {
+        const ctx = add('Öncelik skoru dağılımı (0–10)', 'c3').getContext('2d');
+        barChart(
+          ctx,
+          ph.map(function (p) { return String(p.score); }),
+          ph.map(function (p) { return p.count; }),
+          false
+        );
+      }
+
+      const cats = s.categories || [];
+      if (cats.length) {
+        const ctx = add('Kategoriler (etiket sayısı)', 'c4').getContext('2d');
+        doughnutChart(
+          ctx,
+          cats.map(function (x) { return x.label; }),
+          cats.map(function (x) { return x.count; })
+        );
+      }
+
+      const src = s.sources || [];
+      if (src.length) {
+        const ctx = add('Kaynaklar (en çok geçen)', 'c5').getContext('2d');
+        barChart(
+          ctx,
+          src.map(function (x) { return x.label; }),
+          src.map(function (x) { return x.count; }),
+          true
+        );
+      }
+
+      const sig = s.signal_types || [];
+      if (sig.length) {
+        const ctx = add('Sinyal türü (normalize)', 'c6').getContext('2d');
+        barChart(
+          ctx,
+          sig.map(function (x) { return x.label; }),
+          sig.map(function (x) { return x.count; }),
+          true
+        );
+      }
+
+      const stg = s.funding_stages || [];
+      if (stg.length) {
+        const ctx = add('Yatırım turu (tahmin, normalize)', 'c7').getContext('2d');
+        barChart(
+          ctx,
+          stg.map(function (x) { return x.label; }),
+          stg.map(function (x) { return x.count; }),
+          false
+        );
+      }
+
+      const geo = s.geographies || [];
+      if (geo.length) {
+        const ctx = add('Coğrafya', 'c8').getContext('2d');
+        barChart(
+          ctx,
+          geo.map(function (x) { return x.label; }),
+          geo.map(function (x) { return x.count; }),
+          true
+        );
+      }
+
+      const comp = s.top_companies || [];
+      if (comp.length) {
+        const ctx = add('Şirket / kurum (AI çıkarımı)', 'c9').getContext('2d');
+        barChart(
+          ctx,
+          comp.map(function (x) { return x.label; }),
+          comp.map(function (x) { return x.count; }),
+          true
+        );
+      }
+
+      const inv = s.top_investors || [];
+      if (inv.length) {
+        const ctx = add('Yatırımcı adları (AI çıkarımı)', 'c10').getContext('2d');
+        barChart(
+          ctx,
+          inv.map(function (x) { return x.label; }),
+          inv.map(function (x) { return x.count; }),
+          true
+        );
+      }
+
+      const bv = s.bundle_vs_global_totals;
+      if (bv && (bv.bundle > 0 || bv.global > 0)) {
+        const ctx = add('Bundle vs global kaynak', 'c11').getContext('2d');
+        doughnutChart(ctx, ['Bundle', 'Global (RSS vb.)'], [bv.bundle, bv.global]);
+      }
+
+      if (!grid.querySelector('.dashboard-chart')) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent =
+          'Henüz grafiklenecek veri yok (veya tarama penceresinde anlamlı alanlar boş).';
+        grid.appendChild(p);
+      }
+    })
+    .catch(function (e) {
+      document.getElementById('dashboard-loading').textContent =
+        'Veri yüklenemedi: ' + String(e);
+    });
+})();
+</script>
+</div>
+{% endblock %}

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% macro page_href(p) -%}
+{% if qs_base -%}
+/?{{ qs_base }}&amp;page={{ p }}
+{%- else -%}
+/?page={{ p }}
+{%- endif %}
+{%- endmacro %}
+{% block title %}Kayıtlar — Bundle Özet{% endblock %}
+{% block content %}
+<h1 class="page-title">Son analizler</h1>
+<form class="search-toolbar" method="get" action="/" role="search">
+  {% if filter_cat %}<input type="hidden" name="cat" value="{{ filter_cat }}"/>{% endif %}
+  {% if scope == 'global' %}<input type="hidden" name="scope" value="global"/>{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Başlık, özet veya analizde ara…" class="search-input" autocomplete="off"/>
+  <label class="toolbar-label">Min. skor <input type="number" name="min_priority" min="0" max="10" step="1" class="toolbar-num" placeholder="—" value="{{ min_priority if min_priority is not none else '' }}"/></label>
+  <label class="toolbar-label">Sıra
+    <select name="sort" class="toolbar-select">
+      <option value="date" {% if sort == 'date' %}selected{% endif %}>Tarih</option>
+      <option value="priority" {% if sort == 'priority' %}selected{% endif %}>Öncelik</option>
+    </select>
+  </label>
+  <label class="toolbar-label">Kayıt ≥ <input type="date" name="date_from" class="toolbar-date" value="{{ date_from }}"/></label>
+  <label class="toolbar-label">≤ <input type="date" name="date_to" class="toolbar-date" value="{{ date_to }}"/></label>
+  <button type="submit" class="btn btn-search">Uygula</button>
+  {% if q %}<a href="{{ href_clear_q }}" class="search-clear">Aramayı temizle</a>{% endif %}
+</form>
+<p class="export-row"><a class="muted" href="{{ export_href }}">JSON dışa aktar</a> (yerel kullanım)</p>
+<nav class="scope-bar" aria-label="Kaynak kapsamı">
+  <a href="/?{{ index_query_string(q=q, filter_cat=filter_cat, scope='all', min_priority=min_priority, sort=sort, date_from=date_from, date_to=date_to) }}" class="chip {% if scope != 'global' %}chip-active{% endif %}">Tüm kaynaklar</a>
+  <a href="/?{{ index_query_string(q=q, filter_cat=filter_cat, scope='global', min_priority=min_priority, sort=sort, date_from=date_from, date_to=date_to) }}" class="chip {% if scope == 'global' %}chip-active{% endif %}">Global kaynaklar</a>
+</nav>
+{% if categories_enabled and category_chips %}
+<nav class="filter-bar" aria-label="Kategoriler">
+  <a href="/?{{ index_query_string(q=q, filter_cat='', scope=scope, min_priority=min_priority, sort=sort, date_from=date_from, date_to=date_to) }}" class="chip {% if not filter_cat %}chip-active{% endif %}">Tümü</a>
+  {% for name, cnt in category_chips %}
+  <a href="/?{{ index_query_string(q=q, filter_cat=name, scope=scope, min_priority=min_priority, sort=sort, date_from=date_from, date_to=date_to) }}" class="chip {% if filter_cat == name %}chip-active{% endif %}">{{ name }} <span class="chip-count">{{ cnt }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if filter_cat or q or scope == 'global' or min_priority is not none or sort != 'date' or date_from or date_to %}
+<p class="filter-active-hint">
+  {% if filter_cat %}Filtre: <strong>{{ filter_cat }}</strong>{% endif %}
+  {% if filter_cat and (q or scope == 'global' or min_priority is not none or sort != 'date' or date_from or date_to) %} · {% endif %}
+  {% if q %}Arama: <strong>{{ q }}</strong>{% endif %}
+  {% if q and (scope == 'global' or min_priority is not none or sort != 'date' or date_from or date_to) %} · {% endif %}
+  {% if scope == 'global' %}Kaynak: <strong>Global</strong>{% endif %}
+  {% if scope == 'global' and (min_priority is not none or sort != 'date' or date_from or date_to) %} · {% endif %}
+  {% if min_priority is not none %}Skor ≥ <strong>{{ min_priority }}</strong>{% endif %}
+  {% if min_priority is not none and (sort != 'date' or date_from or date_to) %} · {% endif %}
+  {% if sort != 'date' %}Sıra: <strong>Öncelik</strong>{% endif %}
+  {% if sort != 'date' and (date_from or date_to) %} · {% endif %}
+  {% if date_from or date_to %}Tarih: <strong>{{ date_from or '…' }}</strong> – <strong>{{ date_to or '…' }}</strong>{% endif %}
+  · <a href="/">tümünü temizle</a>
+</p>
+{% endif %}
+{% if not alerts %}
+<p class="empty">{% if q or filter_cat or scope == 'global' or min_priority is not none %}Eşleşen kayıt yok.{% else %}Henüz kayıt yok. Worker çalıştığında eşleşen haberler burada listelenir.{% endif %}</p>
+{% else %}
+<ul class="card-list">
+  {% for a in alerts %}
+  {% set an = a.analysis_dict() %}
+  <li>
+    <a href="/a/{{ a.id }}" class="card">
+      <div class="card-meta">
+        {% for c in an.get('categories', []) %}
+        <span class="badge badge-cat">{{ c }}</span>
+        {% endfor %}
+        <span class="badge badge-source">{{ a.source_name }}</span>
+        <span class="badge badge-lang">{{ infer_source_language(a.source_name, a.title, a.summary, an) }}</span>
+        {% if not a.source_name.startswith('Bundle:') %}
+        <span class="badge badge-global">Global</span>
+        {% endif %}
+        {% if a.notified %}
+        <span class="badge badge-sent">Bildirim</span>
+        {% else %}
+        <span class="badge badge-quiet">Sadece pano</span>
+        {% endif %}
+        <span class="score">Skor {{ a.priority_score }}/10</span>
+        <time class="time">{{ a.created_at|fmt_ts }}</time>
+      </div>
+      {% set cps = a.priority_score|int %}
+      {% if cps < 0 %}{% set cps = 0 %}{% endif %}
+      {% if cps > 10 %}{% set cps = 10 %}{% endif %}
+      <div class="card-priority-track" aria-hidden="true"><span class="card-priority-fill" style="width: {{ cps * 10 }}%;"></span></div>
+      <h2 class="card-title">{{ a.title }}</h2>
+      {% if an.get('primary_company') or an.get('signal_type') %}
+      <p class="card-signal muted">{% if an.get('primary_company') %}<span>{{ an.get('primary_company') }}</span>{% endif %}{% if an.get('primary_company') and an.get('signal_type') %} · {% endif %}{% if an.get('signal_type') %}<span>{{ an.get('signal_type') }}</span>{% endif %}</p>
+      {% endif %}
+      {% set hlb = an.get('highlight_bullets') %}
+      {% if hlb and hlb is iterable and hlb is not string and (hlb|length) > 0 and hlb[0] %}
+      <p class="card-spotlight"><span class="card-spotlight-mark">▸</span> {{ hlb[0] }}</p>
+      {% endif %}
+      {% set thesis = an.get('opportunity_thesis', '') %}
+      <p class="card-tease">{{ thesis[:160] }}{% if thesis|length > 160 %}…{% endif %}</p>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if total_pages > 1 %}
+<nav class="pagination" aria-label="Sayfalar">
+  {% if page > 1 %}
+  <a href="{{ page_href(page - 1) }}" class="page-link">Önceki</a>
+  {% endif %}
+  <span class="page-info">{{ page }} / {{ total_pages }} · {{ total }} kayıt</span>
+  {% if page < total_pages %}
+  <a href="{{ page_href(page + 1) }}" class="page-link">Sonraki</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

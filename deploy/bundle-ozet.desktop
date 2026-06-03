@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bundle Ozet
+Comment=Yerel haber panosunu masaustu penceresinde ac
+Exec=__ROOT__/scripts/launch-ui.sh
+Path=__ROOT__
+Icon=bundle-ozet
+Terminal=false
+Categories=Office;News;Utility;
+StartupNotify=true
